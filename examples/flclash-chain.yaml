@@ -1,0 +1,80 @@
+# ==============================================================================
+# FlClash / Mihomo 链式代理配置示例（搭配 ssfp 安卓流量指纹使用）
+#
+# 流量路径：
+#   安卓手机 -> [前置中转节点 (香港/日本/新加坡)] -> [aaitr 家宽 ssfp Android 指纹] -> Google / Claude
+#
+# 使用说明：
+# 1. 把下面「前置中转节点」替换成你自己的香港 / 日本 / 新加坡节点配置
+#    （支持 ss / vless / vmess / trojan / hysteria2 等任意 Mihomo 支持的协议）。
+# 2. 把下面「家宽-Android指纹」里的 server、port、password 替换成你在家宽 VPS 上运行
+#    `ssfp ctl sub <用户名>` 输出的 phone 设备参数。
+# 3. 如果你不会手动改 YAML，直接把你自己的节点链接 + 这份文件发给任意 AI，
+#    让它帮你把中转节点合并进来，再导入 FlClash 即可。
+# ==============================================================================
+
+mixed-port: 7890
+allow-lan: false
+mode: global
+log-level: info
+ipv6: false
+
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  nameserver:
+    - 8.8.8.8
+    - 1.1.1.1
+
+proxies:
+  # ----------------------------------------------------------------------------
+  # 1. 前置中转节点（替换为你自己的香港 / 日本 / 新加坡节点）
+  #    下面以常见的 Shadowsocks / VLESS 为例，保留其中一个并改成你自己的真实参数
+  # ----------------------------------------------------------------------------
+  - name: "中转-HK"
+    type: ss
+    server: "你的香港中转服务器域名或IP"
+    port: 443
+    cipher: aes-256-gcm
+    password: "你的中转节点密码"
+    udp: true
+
+  # （可选示例：如果你的中转节点是 VLESS + Reality，可参考以下格式替换上面的 中转-HK）
+  # - name: "中转-HK"
+  #   type: vless
+  #   server: "你的中转服务器IP"
+  #   port: 443
+  #   uuid: "你的UUID"
+  #   network: tcp
+  #   tls: true
+  #   udp: true
+  #   flow: xtls-rprx-vision
+  #   servername: "www.microsoft.com"
+  #   client-fingerprint: chrome
+  #   reality-opts:
+  #     public-key: "你的public-key"
+  #     short-id: "你的short-id"
+
+  # ----------------------------------------------------------------------------
+  # 2. 落地节点：aaitr 家宽 VPS 上由 ssfp 生成的 Android 指纹节点
+  #    关键字段：dialer-proxy 指向上面的 "中转-HK"，实现链式代理
+  #    （如果你直连家宽延迟不高，不需要中转，直接删掉 dialer-proxy 这一行即可）
+  # ----------------------------------------------------------------------------
+  - name: "家宽-Android指纹"
+    type: ss
+    server: "你的家宽公网IP"
+    port: 8388
+    cipher: 2022-blake3-aes-128-gcm
+    password: "服务端PSK:phone设备密钥"
+    udp: true
+    dialer-proxy: "中转-HK"
+
+proxy-groups:
+  - name: "GLOBAL"
+    type: select
+    proxies:
+      - "家宽-Android指纹"
+
+rules:
+  - MATCH,家宽-Android指纹
