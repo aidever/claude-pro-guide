@@ -27,7 +27,9 @@
    - 生成一个 **`windows` 指纹节点** → 给洛杉矶服务器上的 Windows 指纹浏览器使用；
    - 生成一个 **`android` 指纹节点** → 给你的安卓手机 FlClash 使用。
 2. **洛杉矶 VPS（安装 DevBan + Facet + LookLook）**：
-   负责运行一套独立的云端 **Windows 指纹浏览器**（通过 `ssfp` 的 Windows 指纹出口访问网络），既可以直接在网页上打开，也可以用原生 **Facet 桌面客户端**流畅直连。我们在这里注册全新 Google 账号并首次登录 `claude.ai`，以后日常使用 Claude 也全在这里完成。
+   采用**指纹浏览器与工作区容器彻底解耦**的双通道架构：
+   - **云端 Windows 指纹浏览器（Facet）**：绑定本机 `mihomo`（关闭 TUN）的专属代理端口（`127.0.0.1:17892`），走 `ssfp` 的 Windows 指纹出口。我们在这里注册全新 Google 账号并首次登录 `claude.ai`，以后日常网页端使用 Claude 也全在这里完成；
+   - **隔离工作区容器（`client-vps` + LookLook）**：采用 **WireGuard L3 透明代理隧道（`wg0`）+ `nftables` 硬防漏结界（`devproxy_wg`）**，容器内所有命令行/AI 工具（如 Claude Code）**无需配置任何代理环境变量**即可全局透明走出口机，且与宿主机直连流量完全隔离。
 3. **你的安卓手机（安装 FlClash + Google Play）**：
    新号静置 **5 小时** 后，手机通过 FlClash 挂上同一个家宽 IP 的 **Android 流量指纹**（如果直连延迟太高，用你自己的香港/日本/新加坡节点做链式代理中转），在干净的 Google Play 里绑定 Visa 信用卡（实测**招商银行 Visa 信用卡**无问题）完成 Claude Pro 订阅，**订完立刻卸载 Claude App**，后续每月自动扣款续费。
 
@@ -112,7 +114,7 @@ ssfp ctl dev link claude/phone
 
 现在去买一台**美国洛杉矶**的 VPS（因为离美国家宽近、国内直连延迟也友好），系统选 **Debian 13 (trixie) amd64**，配置建议 **≥ 4 核 CPU / 8 GB 内存 / 40 GB SSD**（每个云端指纹浏览器大约占用 0.5–1.5 GB 内存）。
 
-SSH 以 `root` 登录洛杉矶服务器，严格按以下 **5 个小步骤** 复制粘贴执行即可。
+SSH 以 `root` 登录洛杉矶服务器，严格按以下 **6 个小步骤** 复制粘贴执行即可。
 
 ### 4.1 宿主机基础加固（防内存爆掉，强烈建议先做）
 
@@ -144,11 +146,20 @@ df -hT /tmp    # 看到 Type 不是 tmpfs（比如是 ext4）就对了
 
 ### 4.2 放行防火墙与云厂商安全组端口
 
-如果你的云厂商后台有**安全组 / 防火墙**，请先放行以下端口：
-- **TCP**：`22`（SSH）、`333`（DevBan 后台与浏览器门户）、`7878`（Facet 原生客户端连接）、`2222`（容器 SSH）、`1234`（LookLook 控制台）、`80`、`443`
-- **UDP**：`50000-50031`（LookLook WebRTC 加速）
+如果你的云厂商后台有**安全组 / 防火墙**，请先按归属放行以下端口：
 
-*(注意：`1333`、`9090`、`17891-17894` 是本机内部端口，**千万不要**对公网放行。)*
+| 端口 / 协议 | 归属 | 用途与说明 |
+|---|---|---|
+| `22/tcp` | 宿主机（直连） | 宿主机 SSH（不受容器 WireGuard 防漏影响） |
+| `333/tcp` | 宿主机（直连） | DevBan 管理后台 `/devban` 与浏览器门户 `/b/` |
+| `7878/tcp` | 宿主机（直连） | Facet 原生客户端连接端口（TLS 1.3） |
+| `2222/tcp` | 客户容器（1:1 NAT） | 客户容器 SSH（经 `ct mark 0x1010` 对称原路回包） |
+| `1234/tcp` | 客户容器（1:1 NAT） | 容器内 LookLook HTTPS 控制台 |
+| `80/tcp`、`443/tcp` | 客户容器（1:1 NAT） | Web 服务与 LookLook Let's Encrypt 证书自动签发 |
+| `50000-50031/udp` | 客户容器（1:1 NAT） | LookLook WebRTC 加速（对称原路回包） |
+| `51820/udp` | **WireGuard 出口机** | 仅在出口机侧放行（洛杉矶宿主机作为 WG 客户端主动连接，无需入站放行） |
+
+*(注意：`1333`、`9090`、`17891-17894` 是仅限本机/内网的内部端口，**千万不要**对公网放行。)*
 
 如果服务器内需要启用 `ufw` 防火墙，直接复制下面整段命令一键配置（如果只用云厂商安全组管理，可跳过 `ufw`）：
 
@@ -212,13 +223,73 @@ systemctl is-active facet    # 输出 active 即为成功
 
 *(提示：也可以跳过上面命令行，直接登录 DevBan 网页后台，在「远程浏览器」页面里点「一键安装 Facet」，效果一样。)*
 
-### 4.4 在 DevBan 后台连接家宽 IP，并创建 Windows 指纹浏览器
+> **最新版 DevBan 架构变化说明**：默认安装后，`mihomo` 已**关闭 TUN 与透明代理**，仅在 `127.0.0.1:17891-17894` 专职服务云端指纹浏览器；客户工作区容器（`incusbr0`）改由宿主机 **WireGuard L3 透明隧道（`wg0`）+ `nftables` (`table inet devproxy_wg`) 硬防漏结界** 接管出站。
+
+### 4.4 配置 WireGuard 透明代理容器架构（原理、端口与命令）
+
+如果你只需要用云端指纹浏览器（Facet）完成网页端注册与订阅，可以暂时跳过本节（不开启防漏）；如果你还要在客户容器（LookLook 终端 / SSH）里免代理直跑 Claude Code 等工具并严格防 IP 泄露，请按下面步骤配置宿主机 `wg0` 隧道。
+
+#### 1. 核心原理（为什么比传统 TUN 更稳？）
+
+- **容器 100% 无感知透明出网**：宿主机通过策略路由（`iif incusbr0 -> table 200 -> wg0`）把客户容器的全部 IP 流量（TCP / UDP / ICMP / 真实 DNS）经内核态 WireGuard 隧道直达出口机；`incusbr0` 启用 `dns.mode=none` 并下发 `1.1.1.1 / 8.8.8.8`，容器内**无 Fake-IP、TCP 握手 RTT 与 `ping` 均与出口机一致**。
+- **宿主机零干扰 + 入站对称回包**：`wg0` 配置 `Table = off` 不接管宿主机默认路由，宿主机自身流量（SSH `:22`、DevBan `:333`、Facet `:7878`、`mihomo`）走 `main` 表直出，**永不因开启防漏而锁死宿主机**；外部通过 1:1 NAT 访问容器（SSH `:2222`、LookLook `:1234`、WebRTC `50000-50031/udp`）时，由 `nftables` 打上 `ct mark 0x1010` 并通过 `ip rule pref 90` 查 `main` 表原路回包。
+- **硬防漏 + MSS Clamping + 网关隔离**：`devctl` 生成 `table inet devproxy_wg`，强制 `incusbr0` 仅允许转发至 `wg0`（`wg0` 断开即立刻断网，零 IP 泄露），自动做 `MSS Clamping`（防止 MTU 1420 卡包），并隔离宿主机网关端口（默认仅放行 DHCP `67/udp` 与内网 API `1333/tcp`，屏蔽宿主机 `22/53/333/7878` 等端口；开机 `network-pre.target` 自动执行 `devctl lock --boot`）。
+
+#### 2. 宿主机配置 `/etc/wireguard/wg0.conf`
+
+在洛杉矶宿主机安装 `wireguard-tools`，并写入 `/etc/wireguard/wg0.conf`（关键：`Table = off`；出口机侧需放行 `51820/udp`）：
+
+```bash
+sudo apt-get update -qq && sudo apt-get install -y -qq wireguard-tools
+```
+
+```ini
+# /etc/wireguard/wg0.conf
+[Interface]
+Address = 10.200.0.2/24
+PrivateKey = <宿主机私钥>
+MTU = 1420
+Table = off
+
+PostUp = ip -4 rule add iif incusbr0 lookup 200 pref 100
+PostUp = ip -4 route replace default dev wg0 table 200
+PostDown = ip -4 rule del iif incusbr0 lookup 200 2>/dev/null || true
+PostDown = ip -4 route flush table 200 2>/dev/null || true
+
+[Peer]
+PublicKey = <出口机公钥>
+Endpoint = <出口机IP>:51820
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 25
+```
+
+#### 3. 启动隧道、开启防漏与常用运维命令
+
+```bash
+# 1. 启动 WireGuard 隧道并设置开机自启
+sudo systemctl enable --now wg-quick@wg0
+
+# 2. 开启 WireGuard 硬防漏结界（强制 incusbr0 仅允许经 wg0 出站，并隔离宿主机网关端口）
+sudo devctl lock
+
+# 3. 查看防漏状态、拦截计数与 wg-quick@wg0 状态
+sudo devctl status
+
+# 4. 常用排障 / 运维命令
+sudo wg show                            # 查看 WireGuard 隧道握手与流量
+sudo nft list table inet devproxy_wg    # 查看 nftables 防漏规则与实时拦截包计数
+sudo devctl apply                       # 修改 /etc/dev-proxy/profile.json 后重载规则
+```
+
+*(提示：`/etc/dev-proxy/profile.json` 中可通过 `killswitch.allow_host_tcp_ports` 调整容器可访问的宿主机端口，默认为 `[1333]`；DevBan 管理后台也支持直接查看/切换 `/etc/wireguard/*.conf`、重启隧道以及在容器网络命名空间内实测出口延迟与指纹。)*
+
+### 4.5 在 DevBan 后台连接家宽 IP，并创建 Windows 指纹浏览器
 
 1. 在你电脑浏览器里打开 `https://<洛杉矶IP>:333/devban`（首次访问如果是自签名证书，点击「高级 → 继续前往」即可），输入刚才记下的账号密码登录。
-2. **导入家宽 `win` 节点**：
+2. **导入家宽 `win` 节点（专供指纹浏览器）**：
    - 点击左侧「**出口节点**」页面；
    - 把第一步从家宽 VPS 导出的 **`claude-win`（Windows 指纹）** 节点粘贴/导入进去；
-   - 在代理组中选中 `claude-win` 作为主出口，点击测试连通性，确保能正常测出延迟（**保持「防漏防护」处于关闭状态即可**）。
+   - 在代理组中选中 `claude-win` 作为主出口，点击测试连通性，确保能正常测出延迟（新版 `mihomo` 已关闭 TUN，此处仅服务指纹浏览器，不会影响宿主机直连或容器 WireGuard 路由）。
 3. **创建 Windows 指纹浏览器**：
    - 切换到左侧「**远程浏览器**」标签页，确认顶部显示 `Facet 已安装`、`Facet 服务就绪`；
    - 点击新建 Profile：
@@ -230,7 +301,7 @@ systemctl is-active facet    # 输出 active 即为成功
    - **`dbk_...` 访问密钥**（下面绑定 LookLook 和网页打开要用）
    - **`facet://...` 连接链接**（下面用 Facet 桌面客户端直连要用）
 
-### 4.5 一键部署 LookLook 并绑定指纹浏览器
+### 4.6 一键部署 LookLook 并绑定指纹浏览器
 
 回到洛杉矶 VPS 的 SSH 终端，执行下面命令创建内置 LookLook 的独立工作区容器，并自动绑定刚才建好的指纹浏览器（把 `dbk_你的访问密钥` 换成你上一步复制的真实密钥）：
 
@@ -271,7 +342,24 @@ sudo incus exec client-vps -- bash -c '
 sudo incus restart client-vps
 ```
 
-### 4.6 如何打开你的 Windows 指纹浏览器？（两种方式任选）
+#### 容器内免代理使用说明（非常重要）
+
+配置好宿主机 `wg0` 与 `devctl lock` 后，进入 `client-vps` 容器（无论是 SSH `ssh -p 2222 root@<洛杉矶IP>` 还是通过 LookLook Web 终端）即可**开箱免代理使用**：
+
+1. **无需配置任何代理环境变量**：在容器内运行 `claude`、`codex`、`git`、`curl`、`docker` 等任何程序时，**不要**设置 `http_proxy` / `https_proxy` / `all_proxy`。宿主机内核已通过 L3 策略路由将容器全部 TCP / UDP / ICMP / 真实 DNS 流量透明送入 `wg0`。
+2. **请勿在容器内安装 Clash / V2Ray / WireGuard 等代理或 VPN 软件**：容器网络已由宿主机网关层全局透明托管并具备 `devproxy_wg` 断网防漏保护，容器内重复开启 TUN/代理会导致双层代理冲突或路由异常。
+3. **容器内快速自检出口与免代理状态**：
+   ```bash
+   # 1. 确认容器内无多余代理环境变量（正常应无输出）
+   env | grep -iE 'http_proxy|https_proxy|all_proxy' || echo "无代理环境变量（正常）"
+
+   # 2. 验证真实出口 IP（应显示 WireGuard 出口机 IP，而非洛杉矶宿主机 IP）
+   curl -4 -s https://ipinfo.io
+   ping -c 3 1.1.1.1
+   ```
+   *(若 `wg0` 隧道断开，`devproxy_wg` 会立即阻断容器所有外网转发，绝不会回落泄露洛杉矶宿主机真实 IP。)*
+
+### 4.7 如何打开你的 Windows 指纹浏览器？（两种方式任选）
 
 到这里，DevBan + Facet + LookLook 就全部部署完毕了！你有**两种方式**可以打开这台云端 Windows 指纹浏览器：
 
@@ -282,7 +370,7 @@ sudo incus restart client-vps
    - 前往 **[Facet 官方 Releases 页面](https://github.com/aidever/facet/releases/latest)** 下载对应你电脑的客户端：
      - **Windows**：下载 `facet-manager-*-windows-x86_64-setup.exe` 安装；
      - **macOS**：下载 `facet-manager-*-macos-universal.dmg` 拖进应用程序（首次打开因为未经过 Apple 公证，请**右键点击图标 → 打开**）。
-   - 打开 Facet 客户端，把第 4.4 步复制的 **`facet://...`** 连接串粘进去连接，就能像操作本地 Chrome 一样流畅操作云端 Windows 指纹浏览器了！
+   - 打开 Facet 客户端，把第 4.5 步复制的 **`facet://...`** 连接串粘进去连接，就能像操作本地 Chrome 一样流畅操作云端 Windows 指纹浏览器了！
 
 ---
 
@@ -450,7 +538,8 @@ rules:
 ## 十、日常使用建议与常见问题（FAQ）
 
 ### 订阅完以后平时怎么用 Claude？
-以后日常想用 Claude，直接打开电脑上的 **Facet 客户端**（或者打开 LookLook 网页 `https://<洛杉矶IP>:1234/` 的远程浏览器），在同一个干净的 **Windows 指纹浏览器 + 独享家宽 IP** 里访问 `https://claude.ai` 即可，长期稳定丝滑。
+- **网页端对话**：直接打开电脑上的 **Facet 客户端**（或者打开 LookLook 网页 `https://<洛杉矶IP>:1234/` 的远程浏览器），在同一个干净的 **Windows 指纹浏览器 + 独享家宽 IP** 里访问 `https://claude.ai` 即可，长期稳定丝滑。
+- **命令行 / Claude Code**：直接打开 LookLook 终端（或 `ssh -p 2222 root@<洛杉矶IP>`）进入容器即可免代理直接运行，容器全部出站流量已由宿主机 WireGuard L3 隧道（`wg0`）与 `devproxy_wg` 硬防漏结界自动透明托管。
 
 ### 常见问题
 
