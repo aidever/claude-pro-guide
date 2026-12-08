@@ -85,6 +85,7 @@ Claude 对网络环境比较敏感，主要看三件事：
 | **dpull** | [github.com/aidever/dpull](https://github.com/aidever/dpull) | 可选，手动拉取镜像很慢时用来加速和断点续传 |
 | **IP 检测** | [ip.net.coffee/claude](https://ip.net.coffee/claude/) | 检查 IP 是不是家宽、干不干净 |
 | **环境检测** | [fuck-claude.vercel.app](https://fuck-claude.vercel.app/zh/) | 检查浏览器时区、语言、WebRTC 等有没有暴露 |
+| **指纹一致性检测** | [who.1ms.dog/zh-cn](https://who.1ms.dog/zh-cn/) | 检查 TCP / TLS / 浏览器指纹矛盾项（注册与登录前确保为 **0 项**） |
 | **Looklook** | [looklook.dev](https://looklook.dev/) · [GitHub](https://github.com/aidever/looklook-oss) | 可选，把终端变成网页 UI，手机也能用 |
 
 ---
@@ -378,11 +379,10 @@ curl --socks5-hostname 127.0.0.1:2083 https://ipinfo.io
 - 地区和你的账号地区一致；
 - 信任评分（Trust Score）正常，DNS、WebRTC 没有显示国内地址。
 
-### 4.3 检测浏览器环境
+### 4.3 检测浏览器环境与指纹一致性
 
-在同一个 **AdsPower 浏览器窗口** 里打开 <https://fuck-claude.vercel.app/zh/>，看评分。
-
-我自己的检测结果只有"中文字体"和"emoji"两项提示，大概 10 来分，**不影响使用**。如果你出现时区、语言、WebRTC 之类的问题，先在 AdsPower 环境设置里修正，再重新检测。
+1. 在同一个 **AdsPower 浏览器窗口** 里先打开 <https://who.1ms.dog/zh-cn/>，**务必确保检测出的异常/矛盾特征为 `0 项`**。如果非 0 项，请核对 AdsPower 模拟的系统与 `ssfp` 端口是否一致（Windows 走 `2081`、macOS 走 `2082`），修正后复测通过再继续。
+2. 再打开 <https://fuck-claude.vercel.app/zh/> 看评分。我自己的检测结果只有"中文字体"和"emoji"两项提示，大概 10 来分，**不影响使用**。如果你出现时区、语言、WebRTC 之类的问题，先在 AdsPower 环境设置里修正，再重新检测。
 
 > 这些检测工具都是社区项目，不是 Claude 官方的，只作为参考。
 
