@@ -1,5 +1,9 @@
 # Claude Pro 安卓自助订阅完整教程（独享家宽 IP + DevBan + LookLook + FlClash）
 
+> 📚 **本仓库教程导航**：
+> - **云端全套 + 安卓自订阅方案（当前页面）**：独享家宽 IP + DevBan（WireGuard 透明代理容器）+ Facet 云端指纹浏览器 + LookLook + FlClash 完整实操。
+> - **本地电脑部署 Claude Code 方案**：👉 **[Claude Code 新手部署教程：家宽 VPS + `ssfp` + AdsPower + `claude-env`](docs/claude-code-tutorial.md)**（适合已有账号，在本地用 Clash Verge / Docker Clash + AdsPower + `claude-env` 隔离运行 Claude 网页版与 Claude Code）。
+
 > **重要前提：本教程仅支持安卓手机（Android），不支持 iPhone / iOS。**
 >
 > 本文是一份从零开始、面向新手的完整实操手册，带你一步步搭好干净的**独享家宽指纹环境（`ssfp` + DevBan + Facet + LookLook）**，并通过**安卓 Google Play** 使用国内 Visa 信用卡自助订阅 Claude Pro。
