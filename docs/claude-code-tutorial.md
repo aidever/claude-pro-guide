@@ -1,3 +1,5 @@
+> 分享 1.99/月 100G 家宽（推荐马来西亚和台湾两个节点，欺诈值最低，也可自行用 IP 检测站查询欺诈值）：https://xn--9kqv4zdq7a.com/#/register?code=ghdGdTWK
+> 分享 1.5/月 非家宽节点：https://pqjc.site/register?code=arLRMx99&cover=sfw
 # Claude Code 新手部署教程：家宽 VPS + ssfp + AdsPower + claude-env
 
 > 📚 **本仓库包含两份互补教程**：
