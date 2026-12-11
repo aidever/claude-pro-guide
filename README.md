@@ -1,5 +1,6 @@
 > 分享 1.99/月 100G 家宽（推荐马来西亚和台湾两个节点，欺诈值最低，也可自行用 IP 检测站查询欺诈值）：https://xn--9kqv4zdq7a.com/#/register?code=ghdGdTWK
 > 分享 1.5/月 非家宽节点：https://pqjc.site/register?code=arLRMx99&cover=sfw
+> 分享 CN2 GIA 中转（仅日本和美国，给家宽加速用，具体怎么用问 AI）：https://justmysocks.net/members/affiliates.php
 # Claude Pro 安卓自助订阅完整教程（独享家宽 IP + DevBan + LookLook + FlClash）
 
 > 📚 **本仓库教程导航**：
